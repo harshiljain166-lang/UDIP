@@ -1,0 +1,37 @@
+[
+    {
+        "customer_id": "C001",
+        "name": "Amit",
+        "age": 21,
+        "city": "Bhopal",
+        "amount": 1500
+    },
+    {
+        "customer_id": "C002",
+        "name": "Riya",
+        "age": 22,
+        "city": "Indore",
+        "amount": 2500
+    },
+    {
+        "customer_id": "C003",
+        "name": "Neha",
+        "age": 23,
+        "city": "Sagar",
+        "amount": 1800
+    },
+    {
+        "customer_id": "C004",
+        "name": "Rahul",
+        "age": 21,
+        "city": "Bhopal",
+        "amount": 1500
+    },
+    {
+        "customer_id": "C005",
+        "name": "Priya",
+        "age": 24,
+        "city": "Delhi",
+        "amount": 3200
+    }
+]

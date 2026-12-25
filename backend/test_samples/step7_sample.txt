@@ -1,0 +1,5 @@
+UDIP Integration Test
+Universal Data Intelligence Platform
+Testing text interpretation.
+Customer records: 5
+Cities: Bhopal, Indore, Sagar, Delhi

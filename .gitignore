@@ -1,0 +1,54 @@
+﻿# Environment and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python environments and cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime data and generated files
+backend/storage/
+storage/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Frontend dependencies and builds
+node_modules/
+dist/
+build/
+.next/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Backups and archives
+*.zip
+*_backup*/
+_step14_corrected/
+_step14_installer/
+UDIP_STEP14_CORRECTED/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Additional local backup and duplicate-copy exclusions
+**/backup*/
+**/*_backup*/
+**/*backup*
+**/*.bak
+**/*.backup*
+**/* - Copy/
