@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import './App.css'
 import DataIntegrationWorkspace from './DataIntegrationWorkspace'
-
+import WorkflowWorkspace from './WorkflowWorkspace'
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
 const TOKEN_KEY = 'udip_access_token'
 
@@ -38,7 +38,7 @@ type Notice = {
 
 const navigation = [
   { title: 'OVERVIEW', items: [{ name: 'Dashboard', icon: LayoutDashboard }, { name: 'Data Sources', icon: Database }, { name: 'Representations', icon: Layers3 }] },
-  { title: 'DATA OPERATIONS', items: [{ name: 'Data Quality', icon: CheckCircle2 }, { name: 'Data Cleaning', icon: Sparkles }, { name: 'Data Integration', icon: Workflow }, { name: 'Analytics', icon: Activity }] },
+  { title: 'DATA OPERATIONS', items: [{ name: 'Data Quality', icon: CheckCircle2 }, { name: 'Data Cleaning', icon: Sparkles }, { name: 'Data Integration', icon: Workflow }, { name: 'Workflow', icon: Workflow }, { name: 'Analytics', icon: Activity }] },
   { title: 'GOVERNANCE', items: [{ name: 'Security & Access', icon: LockKeyhole }, { name: 'Data Governance', icon: ShieldCheck }] },
 ]
 
@@ -93,7 +93,7 @@ function humanize(value: string) {
 }
 
 function displayValue(value: unknown): string {
-  if (value === null || value === undefined) return 'â€”'
+  if (value === null || value === undefined) return '\u2014'
   if (typeof value === 'number') return Number.isInteger(value) ? value.toLocaleString('en-IN') : value.toLocaleString('en-IN', { maximumFractionDigits: 3 })
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   if (typeof value === 'string') return value
@@ -130,25 +130,233 @@ function ReportMetric({ label, value, tone = 'lavender' }: { label: string; valu
 function QualityReportView({ report }: { report: any }) {
   const metrics = report?.metrics ?? {}
   const issues = Array.isArray(report?.issues) ? report.issues : []
+  const profiles = Array.isArray(report?.column_profiles) ? report.column_profiles : []
+  const statisticalProfiles = Array.isArray(report?.analysis_metadata?.statistical_column_profiles)
+    ? report.analysis_metadata.statistical_column_profiles : []
+  const statisticalByName = new Map(
+    statisticalProfiles.map((profile: any) => [profile.column_name, profile])
+  )
+  const recommendations = Array.isArray(report?.recommendations) ? report.recommendations : []
   const score = Number(metrics.overall_score)
+
+  const formatPercent = (value: unknown) => {
+    if (value === null || value === undefined || value === '') return '\u2014'
+    const number = Number(value)
+    return Number.isFinite(number) ? `${number.toFixed(1)}%` : '?'
+  }
+
+  const formatNumber = (value: unknown) => {
+    if (value === null || value === undefined || value === '') return '\u2014'
+    const number = Number(value)
+    return Number.isFinite(number) ? number.toLocaleString(undefined, { maximumFractionDigits: 4 }) : displayValue(value)
+  }
+
+  const ProfileMetric = ({ label, value }: { label: string; value: unknown }) =>
+    <div><span>{label}</span><strong>{formatNumber(value)}</strong></div>
+
   return <div className="report-shell">
-    <div className="report-title-row"><div><span className="report-kicker">DATA QUALITY / ANALYSIS RESULT</span><h3>{report.filename ?? 'Quality assessment'}</h3><p>Quality assessment returned by the UDIP backend.</p></div><span className={`report-status ${String(report.status ?? '').toLowerCase()}`}>{report.status ?? 'Report ready'}</span></div>
-    <div className="report-metric-grid">
-      <ReportMetric label="Overall quality score" value={Number.isFinite(score) ? `${score}%` : 'Not provided'} tone="score" />
-      <ReportMetric label="Total rows" value={metrics.total_rows ?? 'â€”'} />
-      <ReportMetric label="Total columns" value={metrics.total_columns ?? 'â€”'} />
-      <ReportMetric label="Reported issues" value={issues.length} tone={issues.length ? 'warning' : 'good'} />
+    <div className="report-title-row">
+      <div>
+        <span className="report-kicker">DATA QUALITY / DATA PROFILING</span>
+        <h3>{report.filename ?? 'Quality assessment'}</h3>
+        <p>Dataset structure, completeness and statistical column profiles.</p>
+      </div>
+      <span className={`report-status ${String(report.status ?? '').toLowerCase()}`}>
+        {report.status ?? 'Report ready'}
+      </span>
     </div>
+
+    <div className="report-metric-grid">
+      <ReportMetric label="Overall quality score" value={Number.isFinite(score) ? `${score.toFixed(1)}%` : 'Not provided'} tone="score" />
+      <ReportMetric label="Total rows" value={formatNumber(metrics.total_rows)} />
+      <ReportMetric label="Total columns" value={formatNumber(metrics.total_columns)} />
+      <ReportMetric label="Total cells" value={formatNumber(metrics.total_cells)} />
+      <ReportMetric label="Missing cells" value={formatNumber(metrics.missing_cells)} tone={Number(metrics.missing_cells) > 0 ? 'warning' : 'good'} />
+      <ReportMetric label="Duplicate rows" value={formatNumber(metrics.duplicate_rows)} tone={Number(metrics.duplicate_rows) > 0 ? 'warning' : 'good'} />
+      <ReportMetric label="Completeness" value={formatPercent(metrics.completeness_percentage)} tone="good" />
+      <ReportMetric label="Profiled columns" value={`${profiles.length} / ${metrics.total_columns ?? profiles.length}`} />
+    </div>
+
+    <section className="report-section">
+      <div className="report-section-heading">
+        <div>
+          <h4>Column-level data profile</h4>
+          <p className="profile-subtitle">Explore completeness, uniqueness and detailed statistical properties.</p>
+        </div>
+        <span>{profiles.length} columns</span>
+      </div>
+
+      {profiles.length > 0 ? <div className="profile-table-wrap">
+        <table className="report-table profile-table">
+          <thead>
+            <tr>
+              <th>Column</th><th>Data type</th><th>Non-null</th>
+              <th>Missing</th><th>Unique values</th><th>Uniqueness</th><th>Profile</th>
+            </tr>
+          </thead>
+          <tbody>
+            {profiles.map((column: any, index: number) => {
+              const missing = Math.min(100, Math.max(0, Number(column.missing_percentage) || 0))
+
+              const stats: any = statisticalByName.get(column.column_name) ?? {}
+              const profileType = stats.profile_type ?? 'general'
+              const topValues = Array.isArray(stats.top_values) ? stats.top_values : []
+              const percentiles = stats.percentiles && typeof stats.percentiles === 'object'
+                ? Object.entries(stats.percentiles) : []
+
+              return <tr key={`${column.column_name ?? 'column'}-${index}`}>
+                <td><strong>{column.column_name ?? `Column ${index + 1}`}</strong></td>
+                <td><span className="profile-type">{stats.data_type ?? column.detected_data_type ?? 'unknown'}</span></td>
+                <td>{formatNumber(stats.non_null_count ?? column.non_null_count)}</td>
+                <td>
+                  <div className="profile-missing-cell">
+                    <span>{formatPercent(stats.missing_percentage ?? column.missing_percentage)}</span>
+                    <div className="profile-bar"><span style={{ width: `${missing}%` }} /></div>
+                  </div>
+                </td>
+                <td>{formatNumber(stats.unique_count ?? column.unique_count)}</td>
+                <td>{formatPercent(stats.uniqueness_percentage ?? column.uniqueness_percentage)}</td>
+                <td>
+                  <details className="profile-expand">
+                    <summary>View details</summary>
+                    <div className="profile-detail-panel">
+                      <span className="profile-detail-heading">{profileType} profile</span>
+                      <div className="profile-detail-grid">
+                        <ProfileMetric label="Total rows" value={stats.total_count ?? column.total_rows} />
+                        <ProfileMetric label="Non-null values" value={stats.non_null_count ?? column.non_null_count} />
+                        <ProfileMetric label="Missing count" value={stats.missing_count ?? column.missing_count} />
+                        <ProfileMetric label="Missing %" value={formatPercent(stats.missing_percentage ?? column.missing_percentage)} />
+                        <ProfileMetric label="Unique values" value={stats.unique_count ?? column.unique_count} />
+                        <ProfileMetric label="Uniqueness %" value={formatPercent(stats.uniqueness_percentage ?? column.uniqueness_percentage)} />
+                      </div>
+
+                      {profileType === 'numeric' && <>
+                        <span className="profile-detail-heading">Numeric statistics</span>
+                        <div className="profile-detail-grid">
+                          <ProfileMetric label="Minimum" value={stats.minimum} />
+                          <ProfileMetric label="Maximum" value={stats.maximum} />
+                          <ProfileMetric label="Range" value={stats.range} />
+                          <ProfileMetric label="Mean" value={stats.mean} />
+                          <ProfileMetric label="Median" value={stats.median} />
+                          <ProfileMetric label="Mode frequency" value={stats.mode_frequency} />
+                          <ProfileMetric label="Std. deviation" value={stats.standard_deviation} />
+                          <ProfileMetric label="Variance" value={stats.variance} />
+                          <ProfileMetric label="Skewness" value={stats.skewness} />
+                          <ProfileMetric label="Kurtosis" value={stats.kurtosis} />
+                          <ProfileMetric label="Valid numeric values" value={stats.valid_numeric_count} />
+                        </div>
+                        {percentiles.length > 0 && <div className="profile-percentiles">
+                          <span className="profile-detail-heading">Percentiles</span>
+                          <div className="profile-percentile-grid">
+                            {percentiles.map(([key, value]) =>
+                              <div key={key}><span>P{key}</span><strong>{formatNumber(value)}</strong></div>
+                            )}
+                          </div>
+                        </div>}
+                      </>}
+
+                      {profileType === 'categorical' && <>
+                        <span className="profile-detail-heading">Category distribution</span>
+                        <div className="profile-detail-grid">
+                          <ProfileMetric label="Category count" value={stats.category_count} />
+                          <ProfileMetric label="Cardinality" value={stats.cardinality} />
+                          <ProfileMetric label="Mode frequency" value={stats.mode_frequency} />
+                          <ProfileMetric label="High cardinality" value={stats.high_cardinality ? 'Yes' : 'No'} />
+                        </div>
+                        {topValues.length > 0 && <div className="profile-category-list">
+                          {topValues.map((item: any, itemIndex: number) => {
+                            const percentage = Math.min(100, Math.max(0, Number(item.percentage) || 0))
+                            return <div className="profile-category-item" key={`${String(item.value)}-${itemIndex}`}>
+                              <div><strong>{displayValue(item.value)}</strong><span>{formatNumber(item.count)} · {formatPercent(item.percentage)}</span></div>
+                              <div className="profile-bar"><span style={{ width: `${percentage}%` }} /></div>
+                            </div>
+                          })}
+                        </div>}
+                      </>}
+
+                      {profileType === 'boolean' && <>
+                        <span className="profile-detail-heading">Boolean distribution</span>
+                        <div className="profile-detail-grid">
+                          <ProfileMetric label="True count" value={stats.true_count} />
+                          <ProfileMetric label="False count" value={stats.false_count} />
+                          <ProfileMetric label="True %" value={formatPercent(stats.true_percentage)} />
+                          <ProfileMetric label="False %" value={formatPercent(stats.false_percentage)} />
+                        </div>
+                        <div className="profile-distribution">
+                          <span style={{ width: `${Math.min(100, Math.max(0, Number(stats.true_percentage) || 0))}%` }} />
+                        </div>
+                      </>}
+
+                      {profileType === 'datetime' && <>
+                        <span className="profile-detail-heading">Date range</span>
+                        <div className="profile-detail-grid">
+                          <ProfileMetric label="Earliest" value={stats.minimum} />
+                          <ProfileMetric label="Latest" value={stats.maximum} />
+                          <ProfileMetric label="Range (days)" value={stats.date_range_days} />
+                        </div>
+                      </>}
+
+                      {Array.isArray(stats.mode) && stats.mode.length > 0 &&
+                        <div className="profile-mode"><span>Mode values</span><strong>{stats.mode.map((value: unknown) => displayValue(value)).join(', ')}</strong></div>
+                      }
+
+                      {(column.constant_column || column.null_values_detected || stats.high_cardinality) &&
+                        <div className="profile-flags">
+                          {column.constant_column && <span>Constant column</span>}
+                          {column.null_values_detected && <span>Contains null values</span>}
+                          {stats.high_cardinality && <span>High cardinality</span>}
+                        </div>
+                      }
+                    </div>
+                  </details>
+                </td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+      </div> : <div className="report-empty">No column profiles were returned by the backend.</div>}
+    </section>
+
     <div className="report-two-col">
       <DataObjectView title="Quality metrics" data={metrics} />
-      <DataObjectView title="Recommendations" data={report.recommendations ?? []} />
+      <DataObjectView title="Recommendations" data={recommendations} />
     </div>
-    <section className="report-section"><div className="report-section-heading"><h4>Detected issues</h4><span>{issues.length} items</span></div>
-      {issues.length ? <div className="report-issue-list">{issues.map((issue: any, index: number) => <article className="report-issue" key={index}><AlertCircle size={16} /><div><strong>{issue?.title ?? issue?.type ?? issue?.code ?? `Issue ${index + 1}`}</strong><p>{issue?.description ?? issue?.message ?? displayValue(issue)}</p></div><span>{issue?.severity ?? 'Review'}</span></article>)}</div> : <div className="report-empty"><CheckCircle2 size={18} /> No issues were returned in this quality report.</div>}
+
+    <section className="report-section">
+      <div className="report-section-heading">
+        <h4>Detected issues</h4><span>{issues.length} items</span>
+      </div>
+      {issues.length
+        ? <div className="report-issue-list">
+            {issues.map((issue: any, index: number) =>
+              <article className="report-issue" key={issue.issue_id ?? index}>
+                <AlertCircle size={16} />
+                <div>
+                  <strong>{issue?.title ?? issue?.type ?? issue?.code ?? `Issue ${index + 1}`}</strong>
+                  <p>{issue?.description ?? issue?.message ?? displayValue(issue)}</p>
+                  {Array.isArray(issue?.affected_columns) && issue.affected_columns.length > 0 &&
+                    <p>Affected columns: {issue.affected_columns.join(', ')}</p>}
+                </div>
+                <span>{issue?.severity ?? 'Review'}</span>
+              </article>
+            )}
+          </div>
+        : <div className="report-empty"><CheckCircle2 size={18} /> No issues were returned in this quality report.</div>
+      }
     </section>
+
+    <details className="report-raw">
+      <summary>Engine information</summary>
+      <div className="profile-engine-info">
+        <span>Engine: {report?.analysis_metadata?.engine ?? 'UDIP'}</span>
+        <span>Engine version: {report?.analysis_metadata?.engine_version ?? '?'}</span>
+        <span>Profiling version: {report?.analysis_metadata?.statistical_profiling_version ?? '?'}</span>
+        <span>Profiling columns: {statisticalProfiles.length}</span>
+        <span>Engines executed: {(report?.analysis_metadata?.engines_executed ?? []).join(', ')}</span>
+      </div>
+    </details>
   </div>
 }
-
 function AnalyticsReportView({ report }: { report: any }) {
   const results = report?.results ?? {}
   const columnStats = results.column_statistics ?? results.columns ?? results.statistics ?? {}
@@ -159,10 +367,10 @@ function AnalyticsReportView({ report }: { report: any }) {
   return <div className="report-shell">
     <div className="report-title-row"><div><span className="report-kicker">ANALYTICS / DATA PROFILE</span><h3>Dataset analytics report</h3><p>Descriptive statistics and structural analysis from the backend.</p></div><span className={`report-status ${String(report.status ?? '').toLowerCase()}`}>{report.status ?? 'Report ready'}</span></div>
     <div className="report-metric-grid">
-      <ReportMetric label="Rows analyzed" value={report.row_count ?? 'â€”'} />
-      <ReportMetric label="Columns analyzed" value={report.column_count ?? 'â€”'} />
-      <ReportMetric label="Completed sections" value={report.sections_completed?.length ?? 'â€”'} />
-      <ReportMetric label="Analysis status" value={report.status ?? 'â€”'} tone="good" />
+      <ReportMetric label="Rows analyzed" value={report.row_count ?? 'Ã¢â‚¬â€'} />
+      <ReportMetric label="Columns analyzed" value={report.column_count ?? 'Ã¢â‚¬â€'} />
+      <ReportMetric label="Completed sections" value={report.sections_completed?.length ?? 'Ã¢â‚¬â€'} />
+      <ReportMetric label="Analysis status" value={report.status ?? 'Ã¢â‚¬â€'} tone="good" />
     </div>
     {columnStats && typeof columnStats === 'object' && <section className="report-section"><div className="report-section-heading"><h4>Column statistics</h4><span>{Object.keys(columnStats).length} columns / groups</span></div>
       <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Column / metric</th><th>Profile</th></tr></thead><tbody>{Object.entries(columnStats).map(([key, value]) => <tr key={key}><td><strong>{humanize(key)}</strong></td><td>{typeof value === 'object' && value !== null ? <div className="stat-chip-list">{Object.entries(value).map(([stat, val]) => <span key={stat}><small>{humanize(stat)}</small><b>{displayValue(val)}</b></span>)}</div> : displayValue(value)}</td></tr>)}</tbody></table></div>
@@ -182,10 +390,10 @@ function RepresentationReportView({ result }: { result: any }) {
   return <div className="report-shell">
     <div className="report-title-row"><div><span className="report-kicker">UDRE / UNIVERSAL DATA REPRESENTATION</span><h3>Representation overview</h3><p>Normalized data artifact and source structure.</p></div><span className={`report-status ${result?.artifact_saved ? 'completed' : ''}`}>{result?.artifact_saved ? 'Artifact saved' : 'Created'}</span></div>
     <div className="report-metric-grid">
-      <ReportMetric label="Rows" value={quality.total_rows ?? 'â€”'} />
-      <ReportMetric label="Columns" value={quality.total_columns ?? 'â€”'} />
-      <ReportMetric label="Completeness" value={quality.completeness != null ? `${quality.completeness}%` : 'â€”'} tone="score" />
-      <ReportMetric label="Missing values" value={quality.missing_values ?? 'â€”'} tone={Number(quality.missing_values) > 0 ? 'warning' : 'good'} />
+      <ReportMetric label="Rows" value={quality.total_rows ?? 'Ã¢â‚¬â€'} />
+      <ReportMetric label="Columns" value={quality.total_columns ?? 'Ã¢â‚¬â€'} />
+      <ReportMetric label="Completeness" value={quality.completeness != null ? `${quality.completeness}%` : 'Ã¢â‚¬â€'} tone="score" />
+      <ReportMetric label="Missing values" value={quality.missing_values ?? 'Ã¢â‚¬â€'} tone={Number(quality.missing_values) > 0 ? 'warning' : 'good'} />
     </div>
     <div className="report-two-col">
       <DataObjectView title="Representation metadata" data={{ representation_id: result?.representation_id, file_id: result?.file_id, content_type: result?.content_type, artifact_saved: result?.artifact_saved, schema_available: result?.schema_available, source_format_supported: result?.source_format_supported }} />
@@ -228,9 +436,9 @@ function App() {
     roles.includes('analyst')
   const canRepresent = canAnalyze
 
-  const notify = (kind: Notice['kind'], text: string) => {
+  const notify = useCallback((kind: Notice['kind'], text: string) => {
     setNotice({ kind, text })
-  }
+  }, [])
 
   const checkBackend = useCallback(async () => {
     setChecking(true)
@@ -625,13 +833,13 @@ function App() {
             {representationResult && <RepresentationReportView result={representationResult} />}
           </section>}
           {active === 'Data Integration' && <DataIntegrationWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} userId={user?.id ?? 0} />}
-
+          {active === 'Workflow' && <WorkflowWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} />}
           {['Data Cleaning', 'Security & Access', 'Data Governance'].includes(active) && <section className="panel data-panel">
             <div className="panel-heading"><div><h3>{active}</h3><p>Backend capability available. This workspace view is not yet connected to its full operation workflow.</p></div><ShieldCheck size={20} /></div>
             <div className="empty-state"><Workflow size={25} /><strong>API integration pending</strong><span>Existing backend endpoints remain available in the API documentation.</span><button className="secondary-button" onClick={() => setActive('Data Sources')}>Return to datasets</button></div>
           </section>}
 
-          <footer className="footer"><span>UDIP <b>?</b> Universal Data Intelligence Platform</span><span>Authenticated workspace <b>?</b> Version 0.1.0</span></footer>
+          <footer className="footer"><span>UDIP <b>·</b> Universal Data Intelligence Platform</span><span>Authenticated workspace <b>·</b> Version 0.1.0</span></footer>
         </div>
       </main>
     </div>

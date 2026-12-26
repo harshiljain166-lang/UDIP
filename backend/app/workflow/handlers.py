@@ -1,11 +1,13 @@
 ﻿import json
 from pathlib import Path
-from app.core.storage_paths import resolve_stored_path, get_storage_directory
 from typing import Any
 from uuid import uuid4
 
+from app.core.storage_paths import resolve_stored_path
 from app.models import DataSource
 from app.interpretation.service import interpret_file
+from app.representation.service import normalize_interpretation
+from app.representation.repository import save_representation
 from app.data_quality.file_service import load_tabular_dataframe
 from app.data_quality.quality_scoring import generate_quality_report
 from app.data_cleaning.database_models import CleaningJobRecord
@@ -13,6 +15,8 @@ from app.data_cleaning.execution_service import execute_cleaning_job
 from app.data_cleaning.models import CleaningConfiguration
 from app.data_integration.repository import create_job as create_integration_job
 from app.data_integration.execution_service import execute_integration_job
+from app.data_analytics.schemas import AnalyticsRequest
+from app.data_analytics.execution_service import execute_analytics
 
 
 class WorkflowHandlerError(RuntimeError):
@@ -96,7 +100,67 @@ def interpretation_handler(db, task_input, configuration):
 
     return {
         "source_file_id": source.id,
-        "interpretation": json_safe(interpret_file(resolve_stored_path(source.file_path))),
+        "interpretation": json_safe(
+            interpret_file(resolve_stored_path(source.file_path))
+        ),
+    }
+
+
+def representation_handler(db, task_input, configuration):
+    owner_id = get_owner_id(task_input)
+    source = get_owned_source(
+        db, owner_id, get_source_id(task_input, configuration)
+    )
+
+    file_path = resolve_stored_path(source.file_path)
+    interpreted = interpret_file(file_path)
+
+    if not isinstance(interpreted, dict):
+        raise WorkflowHandlerError(
+            "File interpretation returned an invalid result."
+        )
+
+    detection = interpreted.get("file_detection")
+    interpretation = interpreted.get("interpretation")
+
+    if not isinstance(detection, dict) or not isinstance(interpretation, dict):
+        raise WorkflowHandlerError(
+            "File interpretation is missing detection or interpretation data."
+        )
+
+    file_format = detection.get("format")
+    if not isinstance(file_format, str) or not file_format:
+        raise WorkflowHandlerError(
+            "File format could not be determined."
+        )
+
+    representation = normalize_interpretation(
+        file_id=source.id,
+        original_filename=source.filename,
+        storage_filename=file_path.name,
+        file_format=file_format,
+        file_size_bytes=file_path.stat().st_size,
+        interpretation=interpretation,
+    )
+
+    representation_data = json_safe(representation)
+
+    # Persist the representation using the existing artifact repository.
+    save_representation(representation)
+
+    tables = representation_data.get("tables") or []
+    document = representation_data.get("document")
+    quality = representation_data.get("quality") or {}
+
+    return {
+        "source_file_id": source.id,
+        "representation_id": representation_data.get("representation_id"),
+        "content_type": representation_data.get("content_type"),
+        "artifact_saved": True,
+        "table_count": len(tables),
+        "tables": tables,
+        "document": document,
+        "quality": quality,
     }
 
 
@@ -191,7 +255,6 @@ def integration_handler(db, task_input, configuration):
 
         source = get_owned_source(db, owner_id, source_id)
 
-        # These exact keys are required by integration.repository.create_job.
         sources.append({
             "source_file_id": source.id,
             "source_order": index,
@@ -234,11 +297,74 @@ def integration_handler(db, task_input, configuration):
     }
 
 
+def analytics_handler(db, task_input, configuration):
+    owner_id = get_owner_id(task_input)
+    source = get_owned_source(
+        db, owner_id, get_source_id(task_input, configuration)
+    )
+
+    # Only analytics request fields are passed to the Pydantic schema.
+    allowed_fields = {
+        "sections",
+        "columns",
+        "correlation_method",
+        "max_categories",
+        "include_outlier_details",
+    }
+    request_data = {
+        key: value
+        for key, value in configuration.items()
+        if key in allowed_fields
+    }
+    request_data["source_file_id"] = source.id
+
+    try:
+        request = AnalyticsRequest.model_validate(request_data)
+    except Exception as exc:
+        raise WorkflowHandlerError(
+            f"Invalid analytics configuration: {exc}"
+        ) from exc
+
+    record = execute_analytics(
+        db=db,
+        source=source,
+        owner_id=owner_id,
+        request=request,
+    )
+
+    if record is None:
+        raise WorkflowHandlerError(
+            "Analytics execution did not return a report record."
+        )
+
+    if record.status != "completed":
+        message = record.error_message or "Analytics execution failed."
+        raise WorkflowHandlerError(
+            f"Analytics report {record.id} failed: {message}"
+        )
+
+    return {
+        "analysis_id": record.id,
+        "source_file_id": source.id,
+        "status": record.status,
+        "report_data": json_safe(record.report_data or {}),
+        "sections": (record.report_data or {}).get("sections", {}),
+        "row_count": (record.report_data or {}).get(
+            "dataset", {}
+        ).get("rows"),
+        "column_count": (record.report_data or {}).get(
+            "dataset", {}
+        ).get("columns"),
+    }
+
+
 def get_default_workflow_handlers():
     return {
         "ingestion": ingestion_handler,
         "interpretation": interpretation_handler,
+        "representation": representation_handler,
         "quality": quality_handler,
         "cleaning": cleaning_handler,
         "integration": integration_handler,
+        "analytics": analytics_handler,
     }

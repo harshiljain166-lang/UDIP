@@ -359,5 +359,11 @@ def generate_quality_report(
             "statistical_dataset_profile": _json_safe(
                 statistical_result.get("dataset", {})
             ),
+            "statistical_column_profiles": _json_safe(
+                statistical_result.get("column_profiles", [])
+            ),
+            "statistical_profiling_version": statistical_result.get(
+                "profiling_version"
+            ),
         },
     )

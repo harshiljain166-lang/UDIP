@@ -17,7 +17,7 @@ from app.data_cleaning.models import (
 from app.data_cleaning.pipeline_service import run_cleaning_pipeline
 from app.data_quality.file_service import load_tabular_dataframe
 from app.data_cleaning import repository
-from app.core.storage_paths import get_storage_directory
+from app.core.storage_paths import get_storage_directory, resolve_stored_path
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]

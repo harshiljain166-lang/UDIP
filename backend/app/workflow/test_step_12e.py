@@ -9,9 +9,11 @@ from app.workflow.handlers import (
     get_default_workflow_handlers,
     ingestion_handler,
     interpretation_handler,
+    representation_handler,
     quality_handler,
     cleaning_handler,
     integration_handler,
+    analytics_handler,
 )
 
 
@@ -48,7 +50,15 @@ class TestWorkflowHandlers(unittest.TestCase):
         handlers = get_default_workflow_handlers()
         self.assertEqual(
             set(handlers),
-            {"ingestion", "interpretation", "quality", "cleaning", "integration"},
+            {
+                "ingestion",
+                "interpretation",
+                "representation",
+                "quality",
+                "cleaning",
+                "integration",
+                "analytics",
+            },
         )
 
     def test_ingestion_handler(self):
@@ -64,6 +74,48 @@ class TestWorkflowHandlers(unittest.TestCase):
             result = interpretation_handler(self.db, self.task, {})
         self.assertEqual(result["source_file_id"], 3)
         self.assertIn("interpretation", result)
+
+    def test_representation_handler(self):
+        interpreted = {
+            "file_detection": {"format": "csv"},
+            "interpretation": {"columns": ["name", "age"]},
+        }
+        representation = {
+            "representation_id": "representation-1",
+            "content_type": "tabular",
+            "tables": [{"name": "sample", "row_count": 1}],
+            "document": None,
+            "quality": {"total_rows": 1},
+        }
+
+        with patch(
+            "app.workflow.handlers.interpret_file",
+            return_value=interpreted,
+        ), patch(
+            "app.workflow.handlers.normalize_interpretation",
+            return_value=representation,
+        ) as normalize, patch(
+            "app.workflow.handlers.save_representation",
+        ) as save:
+            result = representation_handler(self.db, self.task, {})
+
+        self.assertEqual(result["source_file_id"], 3)
+        self.assertEqual(
+            result["representation_id"], "representation-1"
+        )
+        self.assertEqual(result["content_type"], "tabular")
+        self.assertEqual(result["table_count"], 1)
+        self.assertTrue(result["artifact_saved"])
+        normalize.assert_called_once()
+        save.assert_called_once_with(representation)
+
+    def test_representation_rejects_invalid_interpretation(self):
+        with patch(
+            "app.workflow.handlers.interpret_file",
+            return_value={"unexpected": True},
+        ):
+            with self.assertRaises(WorkflowHandlerError):
+                representation_handler(self.db, self.task, {})
 
     def test_quality_handler(self):
         with patch(
@@ -134,6 +186,62 @@ class TestWorkflowHandlers(unittest.TestCase):
         self.assertEqual(passed_sources[0]["source_order"], 0)
         self.assertEqual(passed_sources[0]["source_alias"], "source_1")
         self.assertEqual(result["status"], "completed")
+
+    def test_analytics_handler(self):
+        report_data = {
+            "dataset": {"rows": 10, "columns": 3},
+            "sections": {"overview": {"rows": 10}},
+        }
+        fake_record = SimpleNamespace(
+            id="analysis-1",
+            status="completed",
+            report_data=report_data,
+            error_message=None,
+        )
+
+        with patch(
+            "app.workflow.handlers.execute_analytics",
+            return_value=fake_record,
+        ) as execute:
+            result = analytics_handler(
+                self.db,
+                self.task,
+                {"sections": ["overview"]},
+            )
+
+        self.assertEqual(result["analysis_id"], "analysis-1")
+        self.assertEqual(result["source_file_id"], 3)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["row_count"], 10)
+        self.assertEqual(result["column_count"], 3)
+        self.assertIn("overview", result["sections"])
+
+        request = execute.call_args.kwargs["request"]
+        self.assertEqual(request.source_file_id, 3)
+        self.assertEqual(request.sections, ["overview"])
+
+    def test_analytics_handler_fails_on_failed_report(self):
+        fake_record = SimpleNamespace(
+            id="analysis-failed",
+            status="failed",
+            report_data=None,
+            error_message="Unable to load source data.",
+        )
+
+        with patch(
+            "app.workflow.handlers.execute_analytics",
+            return_value=fake_record,
+        ):
+            with self.assertRaises(WorkflowHandlerError):
+                analytics_handler(self.db, self.task, {})
+
+    def test_analytics_handler_rejects_invalid_configuration(self):
+        with self.assertRaises(WorkflowHandlerError):
+            analytics_handler(
+                self.db,
+                self.task,
+                {"correlation_method": "invalid-method"},
+            )
 
     def test_invalid_owner_rejected(self):
         task = {"workflow_input": {"owner_id": "2", "source_file_id": 3}}
