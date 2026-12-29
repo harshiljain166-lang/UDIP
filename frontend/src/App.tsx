@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+﻿import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   Activity, ArrowUpRight, Bell, CheckCircle2, ChevronDown,
   Database, FileSpreadsheet, FileUp, LayoutDashboard, Layers3,
@@ -12,6 +12,7 @@ import {
 import './App.css'
 import DataIntegrationWorkspace from './DataIntegrationWorkspace'
 import WorkflowWorkspace from './WorkflowWorkspace'
+import DataCleaningWorkspace from './DataCleaningWorkspace'
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
 const TOKEN_KEY = 'udip_access_token'
 
@@ -267,7 +268,7 @@ function QualityReportView({ report }: { report: any }) {
                           {topValues.map((item: any, itemIndex: number) => {
                             const percentage = Math.min(100, Math.max(0, Number(item.percentage) || 0))
                             return <div className="profile-category-item" key={`${String(item.value)}-${itemIndex}`}>
-                              <div><strong>{displayValue(item.value)}</strong><span>{formatNumber(item.count)} · {formatPercent(item.percentage)}</span></div>
+                              <div><strong>{displayValue(item.value)}</strong><span>{formatNumber(item.count)} Â· {formatPercent(item.percentage)}</span></div>
                               <div className="profile-bar"><span style={{ width: `${percentage}%` }} /></div>
                             </div>
                           })}
@@ -367,10 +368,10 @@ function AnalyticsReportView({ report }: { report: any }) {
   return <div className="report-shell">
     <div className="report-title-row"><div><span className="report-kicker">ANALYTICS / DATA PROFILE</span><h3>Dataset analytics report</h3><p>Descriptive statistics and structural analysis from the backend.</p></div><span className={`report-status ${String(report.status ?? '').toLowerCase()}`}>{report.status ?? 'Report ready'}</span></div>
     <div className="report-metric-grid">
-      <ReportMetric label="Rows analyzed" value={report.row_count ?? 'Ã¢â‚¬â€'} />
-      <ReportMetric label="Columns analyzed" value={report.column_count ?? 'Ã¢â‚¬â€'} />
-      <ReportMetric label="Completed sections" value={report.sections_completed?.length ?? 'Ã¢â‚¬â€'} />
-      <ReportMetric label="Analysis status" value={report.status ?? 'Ã¢â‚¬â€'} tone="good" />
+      <ReportMetric label="Rows analyzed" value={report.row_count ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} />
+      <ReportMetric label="Columns analyzed" value={report.column_count ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} />
+      <ReportMetric label="Completed sections" value={report.sections_completed?.length ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} />
+      <ReportMetric label="Analysis status" value={report.status ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} tone="good" />
     </div>
     {columnStats && typeof columnStats === 'object' && <section className="report-section"><div className="report-section-heading"><h4>Column statistics</h4><span>{Object.keys(columnStats).length} columns / groups</span></div>
       <div className="report-table-wrap"><table className="report-table"><thead><tr><th>Column / metric</th><th>Profile</th></tr></thead><tbody>{Object.entries(columnStats).map(([key, value]) => <tr key={key}><td><strong>{humanize(key)}</strong></td><td>{typeof value === 'object' && value !== null ? <div className="stat-chip-list">{Object.entries(value).map(([stat, val]) => <span key={stat}><small>{humanize(stat)}</small><b>{displayValue(val)}</b></span>)}</div> : displayValue(value)}</td></tr>)}</tbody></table></div>
@@ -390,10 +391,10 @@ function RepresentationReportView({ result }: { result: any }) {
   return <div className="report-shell">
     <div className="report-title-row"><div><span className="report-kicker">UDRE / UNIVERSAL DATA REPRESENTATION</span><h3>Representation overview</h3><p>Normalized data artifact and source structure.</p></div><span className={`report-status ${result?.artifact_saved ? 'completed' : ''}`}>{result?.artifact_saved ? 'Artifact saved' : 'Created'}</span></div>
     <div className="report-metric-grid">
-      <ReportMetric label="Rows" value={quality.total_rows ?? 'Ã¢â‚¬â€'} />
-      <ReportMetric label="Columns" value={quality.total_columns ?? 'Ã¢â‚¬â€'} />
-      <ReportMetric label="Completeness" value={quality.completeness != null ? `${quality.completeness}%` : 'Ã¢â‚¬â€'} tone="score" />
-      <ReportMetric label="Missing values" value={quality.missing_values ?? 'Ã¢â‚¬â€'} tone={Number(quality.missing_values) > 0 ? 'warning' : 'good'} />
+      <ReportMetric label="Rows" value={quality.total_rows ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} />
+      <ReportMetric label="Columns" value={quality.total_columns ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} />
+      <ReportMetric label="Completeness" value={quality.completeness != null ? `${quality.completeness}%` : 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} tone="score" />
+      <ReportMetric label="Missing values" value={quality.missing_values ?? 'ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â'} tone={Number(quality.missing_values) > 0 ? 'warning' : 'good'} />
     </div>
     <div className="report-two-col">
       <DataObjectView title="Representation metadata" data={{ representation_id: result?.representation_id, file_id: result?.file_id, content_type: result?.content_type, artifact_saved: result?.artifact_saved, schema_available: result?.schema_available, source_format_supported: result?.source_format_supported }} />
@@ -833,13 +834,14 @@ function App() {
             {representationResult && <RepresentationReportView result={representationResult} />}
           </section>}
           {active === 'Data Integration' && <DataIntegrationWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} userId={user?.id ?? 0} />}
-          {active === 'Workflow' && <WorkflowWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} />}
-          {['Data Cleaning', 'Security & Access', 'Data Governance'].includes(active) && <section className="panel data-panel">
-            <div className="panel-heading"><div><h3>{active}</h3><p>Backend capability available. This workspace view is not yet connected to its full operation workflow.</p></div><ShieldCheck size={20} /></div>
-            <div className="empty-state"><Workflow size={25} /><strong>API integration pending</strong><span>Existing backend endpoints remain available in the API documentation.</span><button className="secondary-button" onClick={() => setActive('Data Sources')}>Return to datasets</button></div>
-          </section>}
+            {active === 'Workflow' && <WorkflowWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} />}
+            {active === 'Data Cleaning' && <DataCleaningWorkspace token={token} datasets={datasets} canRun={canAnalyze} notify={notify} />}
+            {['Security & Access', 'Data Governance'].includes(active) && <section className="panel data-panel">
+              <div className="panel-heading"><div><h3>{active}</h3><p>Workspace integration is pending.</p></div><ShieldCheck size={20} /></div>
+              <div className="empty-state"><Workflow size={25} /><strong>Module integration pending</strong><span>Existing backend endpoints remain available in the API documentation.</span><button className="secondary-button" onClick={() => setActive('Data Sources')}>Return to datasets</button></div>
+            </section>}
 
-          <footer className="footer"><span>UDIP <b>·</b> Universal Data Intelligence Platform</span><span>Authenticated workspace <b>·</b> Version 0.1.0</span></footer>
+          <footer className="footer"><span>UDIP <b>Â·</b> Universal Data Intelligence Platform</span><span>Authenticated workspace <b>Â·</b> Version 0.1.0</span></footer>
         </div>
       </main>
     </div>
@@ -847,3 +849,4 @@ function App() {
 }
 
 export default App
+
